@@ -91,6 +91,49 @@ class NotificationDispatchDecisionTest {
     }
 
     @Nested
+    @DisplayName("만료 게이트 — 리마인더")
+    class Expiry {
+
+        private NotificationMessage expiring(Instant expiresAt) {
+            NotificationType type = NotificationType.ROUTINE_REMINDER;
+            return new NotificationMessage(NEWER, USER, type.name(), type.toggleGroup(), null,
+                    type.tab(), "제목", "본문", "ruleup://home", null, null,
+                    expiresAt == null ? null : expiresAt.toString());
+        }
+
+        @Test
+        @DisplayName("만료 시각이 지났으면 야간이어도 미루지 않고 EXPIRED 로 버린다 — 다음 날 08:00 에 어제 루틴을 알리지 않게")
+        void expiredBeatsNight() {
+            DispatchDecision d = DispatchDecision.decide(expiring(kst(20, 0)), allow(), kst(21, 30));
+            assertThat(d.deferred()).isFalse();
+            assertThat(d.suppressedReason()).isEqualTo(SuppressedReason.EXPIRED);
+        }
+
+        @Test
+        @DisplayName("만료 시각 정각은 만료다")
+        void exactlyAtExpiry() {
+            assertThat(DispatchDecision.decide(expiring(kst(13, 0)), allow(), kst(13, 0)).suppressedReason())
+                    .isEqualTo(SuppressedReason.EXPIRED);
+            assertThat(DispatchDecision.decide(expiring(kst(13, 0)), allow(), kst(12, 59)).shouldSend())
+                    .isTrue();
+        }
+
+        @Test
+        @DisplayName("만료 시각이 없으면 기존 판정 그대로 — 야간이면 미룬다")
+        void noExpiryKeepsExistingRules() {
+            assertThat(DispatchDecision.decide(expiring(null), allow(), kst(12, 0)).shouldSend()).isTrue();
+            assertThat(DispatchDecision.decide(expiring(null), allow(), kst(22, 0)).deferred()).isTrue();
+        }
+
+        @Test
+        @DisplayName("읽음이 만료보다 먼저다")
+        void readBeatsExpiry() {
+            assertThat(DispatchDecision.decide(expiring(kst(10, 0)), readUpTo(NEWER), kst(12, 0))
+                    .suppressedReason()).isEqualTo(SuppressedReason.ALREADY_READ);
+        }
+    }
+
+    @Nested
     @DisplayName("순서")
     class Order {
 
