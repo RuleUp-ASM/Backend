@@ -79,4 +79,19 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Modifying(clearAutomatically = true)
     @Query("update Notification n set n.pushedAt = :at where n.id in :ids")
     int markPushed(@Param("ids") List<UUID> ids, @Param("at") Instant at);
+
+    /**
+     * 맞춤 리마인더 계산의 「리마인더 그림자」 — 유저들이 {@code fromId} 이후 받은 리마인더의 (유저, 적재 시각).
+     * {@code idx_notifications_inbox (user_id, tab, id)} 를 탄다. UUIDv7 이라 id 하한이 곧 시각 하한이다.
+     */
+    @Query("""
+            select n.userId, n.createdAt from Notification n
+             where n.userId in :userIds
+               and n.tab = 0
+               and n.id >= :fromId
+               and n.type in :types
+            """)
+    List<Object[]> findCreatedAtByUserIdInAndTypeIn(@Param("userIds") java.util.Collection<UUID> userIds,
+                                                    @Param("fromId") UUID fromId,
+                                                    @Param("types") java.util.Collection<String> types);
 }
