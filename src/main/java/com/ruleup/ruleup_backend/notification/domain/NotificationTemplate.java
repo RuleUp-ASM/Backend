@@ -221,7 +221,12 @@ public enum NotificationTemplate {
     /** 남은 루틴을 이름으로 보여 준다 — 「무엇이」 남았는지 알아야 앱을 열 이유가 생긴다. */
     ROUTINE_REMINDER(NotificationType.ROUTINE_REMINDER,
             "오늘 인증할 루틴이 {pending_count}개 남았어요",
-            "남은 루틴: {routine_summary}. 오늘이 지나기 전에 인증해주세요.");
+            "남은 루틴: {routine_summary}. 오늘이 지나기 전에 인증해주세요."),
+
+    /** 맞춤 시간 리마인더 — 문구는 기획 확정 전 초안(노션 「알림 개인화 추가」 백엔드 8절). */
+    ROUTINE_REMINDER_PERSONAL(NotificationType.ROUTINE_REMINDER_PERSONAL,
+            "곧 평소 루틴 시간이에요",
+            "평소 이맘때 하던 루틴이 남아 있어요: {routine_summary}. 오늘도 인증하고 기록을 이어가세요.");
 
     /**
      * 문구를 <b>사람이 쓰는</b> 세 타입. 운영자가 콘솔에서 제목·본문을 직접 적으므로 템플릿이 없다.

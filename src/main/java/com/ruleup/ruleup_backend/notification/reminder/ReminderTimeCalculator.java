@@ -46,7 +46,7 @@ public class ReminderTimeCalculator {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int CHUNK = 500;
     private static final List<String> REMINDER_TYPES = List.of(
-            NotificationType.ROUTINE_REMINDER.name(), "ROUTINE_REMINDER_PERSONAL");
+            NotificationType.ROUTINE_REMINDER.name(), NotificationType.ROUTINE_REMINDER_PERSONAL.name());
 
     private final ChallengeQueryService challengeQuery;
     private final VerificationConfigFactory configFactory;

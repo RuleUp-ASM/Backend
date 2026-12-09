@@ -23,7 +23,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * 리마인더 대상 판정 — 고정 슬롯({@link RoutineReminderBatch})과 맞춤 tick({@code PersonalRoutineReminderBatch})이
+ * 리마인더 대상 판정 — 고정 슬롯({@link RoutineReminderBatch})과 맞춤 tick({@link PersonalRoutineReminderBatch})이
  * <b>같은 근거</b>로 대상을 고르게 한 곳에 둔다. 둘이 따로 구현하면 「한쪽은 보내고 한쪽은 안 보낸다」가 생긴다.
  *
  * <h4>판정 대상일은 하나의 근거만 쓴다</h4>
