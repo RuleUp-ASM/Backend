@@ -8,6 +8,7 @@
   ruleup_* · biz_* · outbox_* · verification_* · llm_*   앱이 OTLP 로 보낸다(분 단위 값은 그 분의 합·최댓값이 게이지 한 점).
   node_*                                              서버의 Alloy(호스트 지표)
   aws_rds_* · aws_sqs_*                               Alloy 가 CloudWatch 에서 가져온다(infra/ec2/config.alloy)
+  LOG_RULES                                           앱 로그(Loki, Alloy 가 컨테이너 stdout 을 보낸다) — 지표가 없는 배치 관측용
 라우팅: env=prod 는 Slack #ruleup-alert, severity=P0 는 PagerDuty·긴급 채널에도 간다.
 
 기존 카탈로그에서 옮기지 않은 것: ECS·ALB·Redis(ElastiCache) 자원 경보(그 자원이 없다), 이상 탐지(FLOW·HTTP-04·CACHE), 백업(BACKUP),
@@ -22,6 +23,7 @@ D = os.path.expanduser("~/.ruleup-migration/")
 URL = open(D + "grafana.stack-url").read().strip()
 TOKEN = open(D + "grafana.sa-token").read().strip()
 PROM = "grafanacloud-prom"
+LOKI = "grafanacloud-logs"
 FOLDER = "ruleup"
 DRY = "--dry-run" in sys.argv
 
@@ -133,6 +135,29 @@ RULES = [
 ]
 
 
+APP_LOGS = '{env="prod", service_name=~"api-.*"}'
+
+# 로그 기반 경보 — (ID, 접미, 등급, for, LogQL, 시간대 PromQL(없으면 None), 요약)
+# LogQL 결과가 있으면 위반이다. 시간대가 있으면 그 PromQL 이 값을 낼 때(= 그 시간대)만 판정한다 — Loki 에는 시각 함수가 없다.
+# 맞춤 시간 리마인더(노션 「알림 개인화 추가」 백엔드 9절).
+LOG_RULES = [
+    # 계산은 03:30 KST. 04:30~06:00 KST(19:30~21:00 UTC)에 최근 25시간 완료 로그가 없으면 오늘 계산이 안 돈 것이다.
+    # 시간대를 두는 이유: 25시간 창만 보면 배포 첫날(첫 계산 전)에 종일 울린다.
+    ("REMIND-01", "calc", "P1", "0s", f'absent_over_time({APP_LOGS} |= "reminder.time.calc" [25h])',
+     "vector(1) and on() ((hour() == 19 and minute() >= 30) or hour() == 20)",
+     "맞춤 리마인더 시각 계산(03:30 KST) 완료 로그가 04:30 까지 없다 — 배치·ShedLock 확인"),
+    # tick 은 08:00~20:50 KST 10분마다. 스펙의 「하루 78건 미만」은 낮 배포 때마다 tick 하나가 빠져 매번 울리므로
+    # 같은 목적(스케줄러 정지)을 「25분째 tick 로그 없음 = 2회 연속 누락」으로 본다. 08:25~21:00 KST(23:25~12:00 UTC)만.
+    # PERSONAL_REMINDER_ENABLED=false 로 끄면 tick 이 로그 없이 끝나 이 경보가 울린다 — 끌 때는 이 규칙도 멈춘다.
+    ("REMIND-02", "tick", "P1", "0s", f'absent_over_time({APP_LOGS} |= "reminder.personal.tick" [25m])',
+     "vector(1) and on() (hour() < 12 or (hour() == 23 and minute() >= 25))",
+     "맞춤 리마인더 tick 이 25분째 없다(2회 연속 누락) — 스케줄러·배포 시점 확인"),
+    ("REMIND-03", "expired", "P1", "0s",
+     f'sum(count_over_time({APP_LOGS} |= "push.result" |= "\\"suppressedReason\\":\\"EXPIRED\\"" [24h])) > 10',
+     None, "만료로 버린 푸시(EXPIRED)가 24시간 10건 초과 — 컨슈머 지연·알림 큐 체류 확인"),
+]
+
+
 def rule(rid, suffix, sev, hold, expr, summary):
     uid = ("ruleup-" + rid + ("-" + suffix if suffix else "")).lower()
     return {"uid": uid, "title": f"{rid}{'-' + suffix if suffix else ''} {summary.split(' — ')[0]}"[:180], "ruleGroup": f"ruleup-{sev.lower()}",
@@ -146,9 +171,33 @@ def rule(rid, suffix, sev, hold, expr, summary):
                                                 "query": {"params": ["C"]}, "reducer": {"params": [], "type": "last"}, "type": "query"}]}}]}
 
 
+def log_rule(rid, suffix, sev, hold, logql, gate, summary):
+    """Loki 규칙. 시간대(gate)가 있으면 A(로그) × B(시각) 의 결과가 있을 때만 위반 — 한쪽이 비면 데이터 없음(OK)."""
+    base = rule(rid, suffix, sev, hold, logql, summary)
+    window = 90000  # 25h — 순간 질의라 창은 식 안의 [..] 가 정한다. 상대 범위는 그보다 넉넉히 둔다.
+    a = {"refId": "A", "relativeTimeRange": {"from": window, "to": 0}, "datasourceUid": LOKI,
+         "model": {"expr": logql, "queryType": "instant", "refId": "A", "intervalMs": 1000, "maxDataPoints": 43200}}
+    target = "A"
+    data = [a]
+    if gate:
+        data.append({"refId": "B", "relativeTimeRange": {"from": 600, "to": 0}, "datasourceUid": PROM,
+                     "model": {"expr": gate, "instant": True, "refId": "B", "intervalMs": 1000, "maxDataPoints": 43200}})
+        data.append({"refId": "M", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+                     "model": {"type": "math", "expression": "$A * $B", "refId": "M"}})
+        target = "M"
+    data.append({"refId": "C", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+                 "model": {"type": "threshold", "expression": target, "refId": "C",
+                           "conditions": [{"evaluator": {"type": "gt", "params": [-1e18]}, "operator": {"type": "and"},
+                                           "query": {"params": ["C"]}, "reducer": {"params": [], "type": "last"}, "type": "query"}]}})
+    base["data"] = data
+    if gate:
+        base["annotations"]["description"] = f"`{logql}` · 시간대 `{gate}`"[:1900]
+    return base
+
+
 if __name__ == "__main__":
     for sev in ("P0", "P1"):
-        rules = [rule(*r) for r in RULES if r[2] == sev]
+        rules = [rule(*r) for r in RULES if r[2] == sev] + [log_rule(*r) for r in LOG_RULES if r[2] == sev]
         group = f"ruleup-{sev.lower()}"
         if DRY:
             print(group, len(rules))
