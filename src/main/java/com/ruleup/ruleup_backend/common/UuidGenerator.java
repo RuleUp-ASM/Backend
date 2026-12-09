@@ -14,4 +14,12 @@ public final class UuidGenerator {
     public static UUID generate() {
         return UuidCreator.getTimeOrderedEpoch();
     }
+
+    /**
+     * 그 시각 이후에 만든 UUID v7 의 하한 — {@code id >= lowerBoundAt(t)} 가 {@code created_at >= t} 와 같다
+     * (상위 48비트가 밀리초, 바이트 비교 = 부호 없는 비교).
+     */
+    public static UUID lowerBoundAt(java.time.Instant at) {
+        return new UUID((at.toEpochMilli() << 16) | 0x7000L, 0L);
+    }
 }

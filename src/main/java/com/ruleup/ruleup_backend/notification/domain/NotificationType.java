@@ -9,12 +9,13 @@ import java.util.UUID;
 import static com.ruleup.ruleup_backend.notification.domain.NotificationParams.*;
 
 /**
- * 알림 타입 레지스트리 <b>28종</b> — 백엔드 테크 스펙 5절, 공통 8절.
+ * 알림 타입 레지스트리 <b>29종</b> — 백엔드 테크 스펙 5절, 공통 8절.
  *
  * <p>2026-09-19 {@link #VERIFICATION_FAIL_EXPECTED}(이의 필요) 가 추가돼 24종, 2026-09-28
  * {@link #INVITATION_RECEIVED}(설치 후 가입한 사람이 받은 초대, QA NAV-06) 가 추가돼 25종,
  * 2026-10-13 {@link #ROUTINE_MISSED}(수동 방 미체크) · {@link #DAILY_ROUTINES_COMPLETED}(오늘 루틴 모두 완료) 가
- * 추가돼 27종, 2026-11-11 {@link #OPERATOR_MESSAGE}(운영자 개별 메시지) 가 추가돼 28종이다.
+ * 추가돼 27종, 2026-11-11 {@link #OPERATOR_MESSAGE}(운영자 개별 메시지) 가 추가돼 28종,
+ * 2026-12-09 {@link #ROUTINE_REMINDER_PERSONAL}(맞춤 시간 리마인더, 노션 「알림 개인화 추가」) 가 추가돼 29종이다.
  * 이 세 타입은 아직 노션 공통 8절 표에 행이 없다.
  *
  * <h4>23종 — 문서와 맞다</h4>
@@ -269,7 +270,7 @@ public enum NotificationType {
             new String[]{EVENT_KEY},
             new String[]{CHALLENGE_ID, SENDER_ID}, Duration.ofHours(24)),
 
-    // ===== 그룹 없음 2종 =====
+    // ===== 그룹 없음 3종 =====
 
     /**
      * 루틴 리마인더 — 08:00 · 12:00 · 19:00 KST. <b>그룹 토글이 없다</b>(상시).
@@ -278,6 +279,16 @@ public enum NotificationType {
      * ShedLock 이 필요 없는 이유다.
      */
     ROUTINE_REMINDER(NotificationToggleGroup.NONE, "ruleup://challenges/{challenge_id}",
+            new String[]{DATE, SLOT}),
+
+    /**
+     * 맞춤 시간 루틴 리마인더 — 멤버십별 평소 체크 시각 30분 전(노션 「알림 개인화 추가」).
+     * 그룹 토글이 없다(상시) — 기존 리마인더와 같은 마스터·음소거 규칙을 따른다.
+     *
+     * <p>키의 {@code slot} 이 {@code P{HHmm}}(tick) 이라 억제가 불필요하다. 앱은 모르는 타입을 범용
+     * 경로(title·body·deeplink)로 표시하므로 앱 배포 없이 나간다.
+     */
+    ROUTINE_REMINDER_PERSONAL(NotificationToggleGroup.NONE, "ruleup://challenges/{challenge_id}",
             new String[]{DATE, SLOT}),
 
     /**
