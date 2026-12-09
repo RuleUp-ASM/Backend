@@ -9,6 +9,11 @@ public enum SuppressedReason {
 
     /** 야간 보류 중 유저가 알림 센터에 들어와 이미 본 건. */
     ALREADY_READ,
+    /**
+     * 푸시 만료 시각이 지났다 — 리마인더처럼 때를 놓치면 의미가 없는 알림. 야간 보류보다 먼저 보므로
+     * 21시를 넘긴 리마인더가 다음 날 08:00 에 울리지 않는다. 메시지는 다른 억제 사유처럼 삭제된다.
+     */
+    EXPIRED,
     MASTER_OFF,
     GROUP_OFF,
     MUTED,

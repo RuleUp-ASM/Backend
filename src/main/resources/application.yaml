@@ -333,6 +333,10 @@ app:
       endpoint: ${NOTIFICATION_QUEUE_ENDPOINT:}
       access-key: ${NOTIFICATION_QUEUE_ACCESS_KEY:}
       secret-key: ${NOTIFICATION_QUEUE_SECRET_KEY:}
+    # 맞춤 시간 리마인더(노션 「알림 개인화 추가」). false 면 03:30 계산만 돌고 발송·고정 슬롯 제외는 하지 않는다
+    # — 계산 분포만 먼저 관측하거나(마일스톤 2) 문제가 생겼을 때 코드 배포 없이(환경변수만 바꿔 재기동) 끄는 스위치.
+    personal-reminder:
+      enabled: ${PERSONAL_REMINDER_ENABLED:true}
 
   # 운영 Slack(#ruleup-alert) 가입 알림. SNS ruleup-<env>-alerts 에 발행하면 Amazon Q 가 채널에 올린다.
   # 비우면 보내지 않는다(로컬·CI). 켜기: infra/monitoring/alerting/signup_alert.py <env>

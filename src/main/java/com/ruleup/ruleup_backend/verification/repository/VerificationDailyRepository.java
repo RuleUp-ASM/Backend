@@ -18,6 +18,18 @@ import java.util.UUID;
 /** verification_daily 접근. 멤버×날짜 1줄 + 확정 배치 폴링. */
 public interface VerificationDailyRepository extends JpaRepository<VerificationDaily, UUID> {
 
+    /**
+     * 맞춤 리마인더 표본 — 멤버십들의 [from, to) 수동 체크 성공. {@code uqVerificationDailyMemberDate
+     * (challengeMemberId, targetDate)} 범위 조회다. 이의 인용·일괄 수락은 {@code APPEAL} 이라 빠진다.
+     */
+    @Query("SELECT d FROM VerificationDaily d WHERE d.challengeMemberId IN :memberIds "
+            + "AND d.targetDate >= :from AND d.targetDate < :to "
+            + "AND d.status = com.ruleup.ruleup_backend.common.verification.VerificationStatus.SUCCESS "
+            + "AND d.verifiedVia = com.ruleup.ruleup_backend.verification.domain.VerifiedVia.MANUAL "
+            + "AND d.verifiedAt IS NOT NULL")
+    List<VerificationDaily> findManualChecks(@Param("memberIds") Collection<UUID> memberIds,
+                                             @Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /** 그 멤버의 그 날 인증 행(없으면 생성). */
     Optional<VerificationDaily> findByChallengeMemberIdAndTargetDate(UUID challengeMemberId, LocalDate targetDate);
 

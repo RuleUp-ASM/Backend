@@ -35,7 +35,7 @@ class NotificationRegistryTest {
     class Types {
 
         @Test
-        @DisplayName("28종 — 공통 8절 표 22종 + CS 답변 + 실패 예정(09-19) + 받은 초대(09-28) + 수동 방 미체크·모두 완료(10-13) + 운영자 개별 메시지(11-11)")
+        @DisplayName("29종 — 공통 8절 표 22종 + CS 답변 + 실패 예정(09-19) + 받은 초대(09-28) + 수동 방 미체크·모두 완료(10-13) + 운영자 개별 메시지(11-11) + 맞춤 시간 리마인더(12-09)")
         void twentyThreeTypes() {
             assertThat(Arrays.stream(NotificationType.values()).map(Enum::name))
                     .containsExactlyInAnyOrder(
@@ -48,7 +48,7 @@ class NotificationRegistryTest {
                             "CHALLENGE_LIFECYCLE", "WATCHER_INVITATION_EXPIRED", "TIER_CHANGED",
                             "TIER_BOUNDARY_NEAR", "PENALTY_FAILURE_SHARED", "WATCHER_REACTION",
                             "ROUTINE_MISSED", "DAILY_ROUTINES_COMPLETED",
-                            "ROUTINE_REMINDER", "MARKETING", "ANNOUNCEMENT");
+                            "ROUTINE_REMINDER", "ROUTINE_REMINDER_PERSONAL", "MARKETING", "ANNOUNCEMENT");
         }
 
         @Test
@@ -92,12 +92,13 @@ class NotificationRegistryTest {
         }
 
         @Test
-        @DisplayName("마케팅 1종 · 그룹 없음(NONE) 2종 — 리마인더는 상시, 공지는 탭이 다르다")
+        @DisplayName("마케팅 1종 · 그룹 없음(NONE) 3종 — 리마인더(고정·맞춤)는 상시, 공지는 탭이 다르다")
         void marketingAndNone() {
             assertThat(byGroup(NotificationToggleGroup.MARKETING))
                     .containsExactly(NotificationType.MARKETING);
             assertThat(byGroup(NotificationToggleGroup.NONE)).containsExactlyInAnyOrder(
-                    NotificationType.ROUTINE_REMINDER, NotificationType.ANNOUNCEMENT);
+                    NotificationType.ROUTINE_REMINDER, NotificationType.ROUTINE_REMINDER_PERSONAL,
+                    NotificationType.ANNOUNCEMENT);
         }
 
         @Test
@@ -183,6 +184,8 @@ class NotificationRegistryTest {
             assertThat(link(NotificationType.CHALLENGE_LIFECYCLE))
                     .isEqualTo("ruleup://challenges/" + CHALLENGE);
             assertThat(link(NotificationType.ROUTINE_REMINDER))
+                    .isEqualTo("ruleup://challenges/" + CHALLENGE);
+            assertThat(link(NotificationType.ROUTINE_REMINDER_PERSONAL))
                     .isEqualTo("ruleup://challenges/" + CHALLENGE);
             assertThat(link(NotificationType.WATCHER_INVITATION_EXPIRED))
                     .isEqualTo("ruleup://challenges/" + CHALLENGE + "/watchers");

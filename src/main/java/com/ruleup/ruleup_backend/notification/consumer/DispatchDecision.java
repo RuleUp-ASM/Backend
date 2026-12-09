@@ -12,8 +12,9 @@ import java.util.UUID;
 /**
  * 발송 판정 — 공통 10절. <b>설정·중복·야간은 전부 발송 직전에 평가한다.</b>
  *
- * <p>순서가 계약이다: 읽음 → 야간 → 마스터 → 그룹 → 음소거 → 마케팅 동의 → 마케팅 창 →
+ * <p>순서가 계약이다: 읽음 → 만료 → 야간 → 마스터 → 그룹 → 음소거 → 마케팅 동의 → 마케팅 창 →
  * 인터벌 억제 → 활성 기기.
+ * 만료가 야간보다 앞이어야 21시를 넘긴 리마인더가 08:00 까지 보류되지 않고 바로 버려진다.
  * 야간이 마스터보다 앞인 것이 특히 중요하다 — 야간에 버리면 유저가 08:00 전에 토글을 다시 켜도
  * 그 알림은 되살아나지 않는다. <b>야간에 걸린 알림은 버리지 않고 미룬다.</b>
  *
@@ -44,6 +45,12 @@ public record DispatchDecision(boolean shouldSend, boolean deferred, SuppressedR
         UUID readCursor = in.settings().readCursor(message.tab());
         if (isNotNewerThan(message.id(), readCursor))
             return suppressed(SuppressedReason.ALREADY_READ);
+
+        // ①-1 만료 — 리마인더처럼 시점이 지나면 의미가 없는 알림. 야간 보류보다 먼저 본다.
+        //      알림 센터 적재는 이미 끝났으므로 절대 규칙 1 은 그대로다.
+        Instant expiresAt = message.expiresAt();
+        if (expiresAt != null && !now.isBefore(expiresAt))
+            return suppressed(SuppressedReason.EXPIRED);
 
         // ② 야간 재검증 — 강퇴·계정 잠금도 예외가 아니다(절대 규칙 2).
         if (NotificationWindow.isNight(now)) return defer();

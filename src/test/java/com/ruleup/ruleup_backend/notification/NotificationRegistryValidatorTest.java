@@ -25,9 +25,9 @@ class NotificationRegistryValidatorTest {
     }
 
     @Test
-    @DisplayName("28종 전부를 실제로 렌더해 본다 — 개수를 세어 누락을 막는다")
+    @DisplayName("29종 전부를 실제로 렌더해 본다 — 개수를 세어 누락을 막는다")
     void everyTypeIsRendered() {
-        assertThat(new NotificationRegistryValidator().validate()).isEqualTo(28);
+        assertThat(new NotificationRegistryValidator().validate()).isEqualTo(29);
     }
 
     @Test

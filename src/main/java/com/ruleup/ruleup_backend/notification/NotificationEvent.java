@@ -3,6 +3,7 @@ package com.ruleup.ruleup_backend.notification;
 import com.ruleup.ruleup_backend.notification.domain.NotificationTemplate;
 import com.ruleup.ruleup_backend.notification.domain.NotificationType;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,6 +29,9 @@ import java.util.UUID;
  *                    방금 내려간 기기에 닿아야 하는데, 발송 시점에 유저의 활성 토큰을 조회하면
  *                    이미 새 기기의 것이거나 비어 있다. <b>적재되지 않는다</b>: 전달 힌트일 뿐
  *                    고지의 내용이 아니라서 알림함에 남을 이유가 없다.
+ * @param pushExpiresAt 이 시각이 지나면 <b>푸시를 버린다</b>(알림 센터 적재는 그대로). 리마인더처럼 때를 놓치면
+ *                    의미가 없는 알림만 쓴다 — 19시 리마인더가 컨슈머 지연으로 21시를 넘기면 야간 보류에 걸려
+ *                    다음 날 08:00 에 어제 루틴을 알리게 된다. {@code targetToken} 과 같은 전달 힌트라 적재하지 않는다.
  */
 public record NotificationEvent(
         UUID userId,
@@ -37,7 +41,8 @@ public record NotificationEvent(
         UUID challengeId,
         Map<String, String> params,
         String deeplinkOverride,
-        String targetToken) {
+        String targetToken,
+        Instant pushExpiresAt) {
 
     public NotificationEvent {
         params = (params == null) ? Map.of() : Map.copyOf(params);
@@ -51,7 +56,7 @@ public record NotificationEvent(
      */
     public static NotificationEvent of(UUID userId, NotificationType type,
                                        Map<String, String> params) {
-        return new NotificationEvent(userId, type, null, null, null, params, null, null);
+        return new NotificationEvent(userId, type, null, null, null, params, null, null, null);
     }
 
     /**
@@ -60,7 +65,7 @@ public record NotificationEvent(
      */
     public static NotificationEvent forChallenge(UUID userId, NotificationType type,
                                                  UUID challengeId, Map<String, String> params) {
-        return new NotificationEvent(userId, type, null, null, challengeId, params, null, null);
+        return new NotificationEvent(userId, type, null, null, challengeId, params, null, null, null);
     }
 
     /**
@@ -69,19 +74,19 @@ public record NotificationEvent(
      */
     public static NotificationEvent authored(UUID userId, NotificationType type, String title,
                                              String body, Map<String, String> params) {
-        return new NotificationEvent(userId, type, title, body, null, params, null, null);
+        return new NotificationEvent(userId, type, title, body, null, params, null, null, null);
     }
 
     public NotificationEvent withDeeplink(String deeplink) {
         return new NotificationEvent(userId, type, title, body, challengeId, params, deeplink,
-                targetToken);
+                targetToken, pushExpiresAt);
     }
 
     public NotificationEvent withParams(Map<String, String> more) {
         java.util.Map<String, String> merged = new java.util.HashMap<>(params);
         merged.putAll(more);
         return new NotificationEvent(userId, type, title, body, challengeId, merged,
-                deeplinkOverride, targetToken);
+                deeplinkOverride, targetToken, pushExpiresAt);
     }
 
     /**
@@ -90,7 +95,13 @@ public record NotificationEvent(
      */
     public NotificationEvent withTargetToken(String token) {
         return new NotificationEvent(userId, type, title, body, challengeId, params,
-                deeplinkOverride, token);
+                deeplinkOverride, token, pushExpiresAt);
+    }
+
+    /** 이 시각이 지나면 푸시를 버린다 — 리마인더 전용. 알림 센터 적재는 그대로다. */
+    public NotificationEvent withPushExpiresAt(Instant expiresAt) {
+        return new NotificationEvent(userId, type, title, body, challengeId, params,
+                deeplinkOverride, targetToken, expiresAt);
     }
 
     /** 실제 진입 경로 — 재정의가 없으면 레지스트리 값을 쓴다. */

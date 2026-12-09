@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruleup.ruleup_backend.TestcontainersConfiguration;
 import com.ruleup.ruleup_backend.notification.domain.NotificationParams;
 import com.ruleup.ruleup_backend.notification.domain.NotificationType;
+import com.ruleup.ruleup_backend.notification.queue.NotificationMessage;
 import com.ruleup.ruleup_backend.notification.queue.NotificationQueue;
 import com.ruleup.ruleup_backend.user.UserRepository;
 import com.ruleup.ruleup_backend.user.domain.OAuthProvider;
@@ -146,6 +147,45 @@ class NotificationSqsQueueIT {
                 .isEqualTo("인증이 완료로 정정됐어요. 진행률과 연속 기록도 함께 되돌렸어요.");
         assertThat(item.get("deeplink").asText()).isEqualTo("ruleup://me/appeals");
         assertThat(item.get("id").asText()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("푸시 만료 시각이 ISO-8601 로 실려 컨슈머 매퍼로 왕복한다 — 값이 없으면 필드 자체가 빠진다")
+    void pushExpiresAtRoundTrip() throws Exception {
+        UUID userId = newUser();
+        java.time.Instant expiresAt = java.time.Instant.parse("2026-12-09T12:00:00Z");
+        txTemplate.executeWithoutResult(t -> publisher.publishAll(List.of(
+                NotificationEvent.of(userId, NotificationType.APPEAL_RESULT,
+                        Map.of(NotificationParams.APPEAL_ID, "ap-" + SEQ.incrementAndGet()))
+                        .withPushExpiresAt(expiresAt),
+                NotificationEvent.of(userId, NotificationType.APPEAL_RESULT,
+                        Map.of(NotificationParams.APPEAL_ID, "ap-" + SEQ.incrementAndGet())))));
+
+        List<Message> messages = receiveAll();
+        assertThat(messages).hasSize(1);
+        JsonNode batch = om.readTree(messages.getFirst().body());
+        assertThat(batch.get(0).get("pushExpiresAt").asText()).isEqualTo("2026-12-09T12:00:00Z");
+        assertThat(batch.get(1).has("pushExpiresAt")).as("값이 없으면 필드를 싣지 않는다").isFalse();
+        assertThat(batch.get(0).has("expiresAt")).as("편의 메서드는 직렬화되지 않는다").isFalse();
+
+        // 컨슈머와 같은 매퍼(new ObjectMapper())로 읽는다
+        NotificationMessage[] read = new ObjectMapper().readValue(messages.getFirst().body(), NotificationMessage[].class);
+        assertThat(read[0].expiresAt()).isEqualTo(expiresAt);
+        assertThat(read[1].expiresAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("필드가 없는 이전 메시지와 모르는 필드가 든 다음 메시지도 읽는다 — 배포 중 공존")
+    void toleratesOldAndNewerShapes() throws Exception {
+        String old = "[{\"id\":\"0192f6a0-0000-7000-8000-000000000001\",\"userId\":\"0192f6a0-0000-7000-8000-000000000002\","
+                + "\"type\":\"ROUTINE_REMINDER\",\"toggleGroup\":\"NONE\",\"challengeId\":null,\"tab\":\"NOTIFICATION\","
+                + "\"title\":\"t\",\"body\":\"b\",\"deeplink\":null,\"suppressKey\":null,\"targetToken\":null}]";
+        NotificationMessage[] parsed = new ObjectMapper().readValue(old, NotificationMessage[].class);
+        assertThat(parsed[0].pushExpiresAt()).isNull();
+        assertThat(parsed[0].expiresAt()).isNull();
+
+        String newer = old.replace("\"targetToken\":null", "\"targetToken\":null,\"somethingLater\":1");
+        assertThat(new ObjectMapper().readValue(newer, NotificationMessage[].class)).hasSize(1);
     }
 
     @Test

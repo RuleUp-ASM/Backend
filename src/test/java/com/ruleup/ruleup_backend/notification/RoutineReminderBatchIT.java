@@ -48,6 +48,8 @@ class RoutineReminderBatchIT extends ChallengeApiSupport {
     @Autowired RoutineReminderBatch batch;
     @Autowired NotificationRepository notificationRepository;
     @Autowired NotificationMuteRepository muteRepository;
+    @Autowired NotificationTestQueue.Recording queue;
+    @Autowired com.ruleup.ruleup_backend.notification.repository.RoutineReminderTimeRepository timeRepository;
 
     private MockMvc mvc;
 
@@ -104,6 +106,22 @@ class RoutineReminderBatchIT extends ChallengeApiSupport {
             assertThat(n.getChallengeId()).isEqualTo(challengeId);
             assertThat(n.getDedupKey()).contains(ReminderSlot.MORNING.name());
         });
+    }
+
+    @Test
+    @DisplayName("큐 메시지에 푸시 만료 시각(슬롯 + 60분)이 실린다 — 21시를 넘긴 19시 리마인더가 다음 날 울리지 않게")
+    void carriesPushExpiry() throws Exception {
+        Member me = member(uniq("rmx"));
+        UUID challengeId = joinedRoom(me.id());
+
+        batch.send(slotTime(ReminderSlot.EVENING));
+
+        UUID id = reminders(me.id()).getFirst().getId();
+        assertThat(queue.sent).filteredOn(m -> m.id().equals(id)).singleElement()
+                .satisfies(m -> {
+                    assertThat(m.challengeId()).isEqualTo(challengeId);
+                    assertThat(m.expiresAt()).isEqualTo(slotTime(ReminderSlot.EVENING).plusSeconds(3600));
+                });
     }
 
     @Test
@@ -202,5 +220,70 @@ class RoutineReminderBatchIT extends ChallengeApiSupport {
         batch.send(slotTime(ReminderSlot.MORNING));
 
         assertThat(reminders(me.id())).isEmpty();
+    }
+
+    // ===== 맞춤 시간 리마인더와의 배분 =====
+
+    private UUID memberIdOf(UUID challengeId, UUID userId) {
+        return jdbcTemplate.queryForObject("SELECT id FROM challenge_members WHERE challenge_id = ? AND user_id = ?",
+                (rs, i) -> { java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(rs.getBytes(1)); return new UUID(b.getLong(), b.getLong()); },
+                bytes(challengeId), bytes(userId));
+    }
+
+    private void personalize(UUID challengeId, UUID userId, int remindMinute, boolean holdout) {
+        com.ruleup.ruleup_backend.notification.reminder.RoutineReminderTime row =
+                com.ruleup.ruleup_backend.notification.reminder.RoutineReminderTime.of(memberIdOf(challengeId, userId), userId);
+        row.apply(new com.ruleup.ruleup_backend.notification.reminder.ReminderTimePolicy.Eligible(
+                remindMinute + 30, remindMinute, 6, 0), holdout, Instant.now());
+        timeRepository.save(row);
+    }
+
+    @Test
+    @DisplayName("맞춤 적용 멤버십은 08·12시에서 빠진다 — 다른 방이 남아 있으면 그 방만으로 한 건이 간다")
+    void personalMembershipSkipsMorningAndNoon() throws Exception {
+        Member solo = member(uniq("rmp1"));
+        UUID only = joinedRoom(solo.id());
+        personalize(only, solo.id(), 10 * 60, false);
+
+        Member mixed = member(uniq("rmp2"));
+        UUID personal = joinedRoom(mixed.id());
+        UUID fixed = joinedRoom(mixed.id());
+        personalize(personal, mixed.id(), 10 * 60, false);
+
+        batch.send(slotTime(ReminderSlot.MORNING));
+        batch.send(slotTime(ReminderSlot.NOON));
+
+        assertThat(reminders(solo.id())).isEmpty();
+        assertThat(reminders(mixed.id())).hasSize(2).allSatisfy(n -> {
+            assertThat(n.getChallengeId()).isEqualTo(fixed);
+            assertThat(n.getTitle()).contains("1개");
+        });
+    }
+
+    @Test
+    @DisplayName("19시 안전망 — 맞춤 발송이 15:50 이면 남고 16:00 이면 빠진다")
+    void eveningSafetyNetBoundary() throws Exception {
+        Member early = member(uniq("rmp3"));
+        personalize(joinedRoom(early.id()), early.id(), 15 * 60 + 50, false);
+        Member late = member(uniq("rmp4"));
+        personalize(joinedRoom(late.id()), late.id(), 16 * 60, false);
+
+        batch.send(slotTime(ReminderSlot.EVENING));
+
+        assertThat(reminders(early.id())).hasSize(1);
+        assertThat(reminders(late.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("홀드아웃 멤버십은 기존과 같이 세 슬롯을 다 받는다")
+    void holdoutKeepsFixedSlots() throws Exception {
+        Member me = member(uniq("rmp5"));
+        personalize(joinedRoom(me.id()), me.id(), 17 * 60, true);
+
+        batch.send(slotTime(ReminderSlot.MORNING));
+        batch.send(slotTime(ReminderSlot.NOON));
+        batch.send(slotTime(ReminderSlot.EVENING));
+
+        assertThat(reminders(me.id())).hasSize(3);
     }
 }

@@ -89,7 +89,7 @@ public class NotificationPublisher {
         if (events.isEmpty()) return List.of();
         Instant now = Instant.now();
 
-        // 적재된 행과 그것을 낸 이벤트의 짝을 유지한다. 행만 모아 두면 대상 토큰처럼
+        // 적재된 행과 그것을 낸 이벤트의 짝을 유지한다. 행만 모아 두면 대상 토큰·푸시 만료처럼
         // **적재되지 않는** 전달 힌트를 큐로 넘길 방법이 없다.
         List<Notification> rows = new ArrayList<>(events.size());
         Map<UUID, NotificationEvent> source = new HashMap<>(events.size());
@@ -106,7 +106,8 @@ public class NotificationPublisher {
             // 푸시 대상만 큐로. 운영 공지도 포함하며, 실제 발송은 공통 설정·야간 게이트를 따른다.
             if (NotificationType.find(row.getType())
                     .map(NotificationType::isPushable).orElse(false)) {
-                messages.add(NotificationMessage.from(row, source.get(row.getId()).targetToken()));
+                NotificationEvent event = source.get(row.getId());
+                messages.add(NotificationMessage.from(row, event.targetToken(), event.pushExpiresAt()));
             }
         }
         if (!messages.isEmpty()) enqueueAfterCommit(messages);
