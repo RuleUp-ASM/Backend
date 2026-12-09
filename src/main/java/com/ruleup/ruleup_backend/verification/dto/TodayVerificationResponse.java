@@ -37,6 +37,9 @@ package com.ruleup.ruleup_backend.verification.dto;
  * @param streak               연속 기록 변화
  * @param unacknowledgedResult 미확인 판정. 존재 시 클라는 모달을 띄우고 ack를 호출한다
  * @param appeal               이의 신청 가능 여부와 기한. FAILED · FAIL_EXPECTED 일 때
+ * @param dailyProgress        오늘 하루 진행률 — 「사용 38분 / 목표 60분」과 진행 막대. 홈 진행률 목록의
+ *                             {@code dailyProgress} 와 같은 값이다. 쌓이는 양이 없는 루틴(기상·수면·직접 체크·
+ *                             장소 피하기·금지형)·비대상·셋업 전이면 null. 완료 표시는 {@code status} 로 한다
  */
 public record TodayVerificationResponse(
         String verificationId,
@@ -49,7 +52,8 @@ public record TodayVerificationResponse(
         String evidenceSummary,
         StreakChange streak,
         UnacknowledgedResult unacknowledgedResult,
-        Appeal appeal
+        Appeal appeal,
+        DailyProgress dailyProgress
 ) {
     /**
      * @param verificationId ack 호출에 쓰는 판정 ID
