@@ -163,7 +163,9 @@ public class VerificationController {
 
     @Operation(summary = "진행률 일괄 조회",
             description = "내 챌린지 진행률을 한 번에. 홈/리스트 렌더용. status=ACTIVE(기본)/ALL. "
-                    + "응답은 {asOf, challenges[]} 봉투.")
+                    + "응답은 {asOf, challenges[]} 봉투. challenges[].dailyProgress 는 오늘 하루 진행률"
+                    + "(「5,000/10,000보」) — 쌓이는 양이 없는 루틴·비대상·셋업 전이면 null. "
+                    + "progressRate 는 챌린지 전체 기간 진행률이라 다른 값이다.")
     @GetMapping("/progress")
     public ApiResponse<ProgressListResponse> progress(
             @AuthenticationPrincipal String userId,

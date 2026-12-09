@@ -11,10 +11,13 @@ import com.ruleup.ruleup_backend.verification.domain.Polarity;
 import com.ruleup.ruleup_backend.verification.domain.VerificationConfig;
 import com.ruleup.ruleup_backend.verification.domain.VerificationPolarity;
 import com.ruleup.ruleup_backend.verification.domain.VerificationDaily;
+import com.ruleup.ruleup_backend.verification.domain.VerificationMethodResult;
 import com.ruleup.ruleup_backend.verification.dto.ChallengeProgress;
+import com.ruleup.ruleup_backend.verification.dto.DailyProgress;
 import com.ruleup.ruleup_backend.verification.dto.TodayVerificationResponse;
 import com.ruleup.ruleup_backend.verification.repository.AppealRepository;
 import com.ruleup.ruleup_backend.verification.repository.VerificationDailyRepository;
+import com.ruleup.ruleup_backend.verification.repository.VerificationMethodResultRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +29,9 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,6 +57,7 @@ public class VerificationReadService {
     private final AppealRepository appealRepo;
     private final VerificationConfigFactory configFactory;
     private final StreakService streakService;
+    private final VerificationMethodResultRepository methodResultRepo;
 
     // ===== GET /api/v1/verifications/progress — 진행률 일괄 =====
 
@@ -73,6 +80,7 @@ public class VerificationReadService {
         LocalDate today = LocalDate.now(KST);
         // 목록이라 차단 집합을 한 번만 읽는다 — 항목마다 물으면 화면 한 장에 왕복이 수십 번이다.
         Set<UUID> masked = masking.maskedFor(userId);
+        TodayRows todayRows = todayRows(userId, today);
         List<ChallengeProgress> out = new ArrayList<>();
         for (ChallengeMember m : members) {
             Challenge ch = challengeQuery.findActiveChallenge(m.getChallengeId()).orElse(null);
@@ -80,7 +88,7 @@ public class VerificationReadService {
             // 시작 전(UPCOMING)은 남긴다 — 곧 시작할 방도 「내 챌린지」에 보여야 한다.
             if (!all && ch.getStatus() == ChallengeStatus.COMPLETED) continue;
             out.add(toProgress(m, ch, configFactory.build(ch), today,
-                    masked.contains(ch.getId()), ch.isOwner(userId)));
+                    masked.contains(ch.getId()), ch.isOwner(userId), todayRows));
         }
         return out;
     }
@@ -123,7 +131,57 @@ public class VerificationReadService {
                 failure.summary(),
                 streakService.around(member.getId(), today),
                 unacknowledged(daily),
-                failing ? appeal(member, daily, polarity, now) : null);
+                failing ? appeal(member, daily, polarity, now) : null,
+                dailyProgress(config, member, isTarget, daily, methodResultOf(daily, config)));
+    }
+
+    // ===== 오늘 하루 진행률 =====
+
+    /**
+     * 오늘 하루 진행률 — 홈 목록과 상세가 같은 함수({@link DailyProgressCalculator})로 만든다.
+     * 숫자는 주 방식의 판정 근거에서 읽는다.
+     */
+    private DailyProgress dailyProgress(VerificationConfig config, ChallengeMember member, boolean isTarget,
+                                        VerificationDaily daily, VerificationMethodResult result) {
+        return DailyProgressCalculator.of(config, member.getSetupStatus(), isTarget,
+                (daily != null) ? daily.getStatus() : null,
+                (result != null) ? result.getEvidence() : null,
+                (result != null) ? result.getLastEvaluatedAt() : null);
+    }
+
+    private VerificationMethodResult methodResultOf(VerificationDaily daily, VerificationConfig config) {
+        if (daily == null || config.primaryMethod() == null) return null;
+        return methodResultRepo.findByVerificationDailyIdAndMethod(daily.getId(), config.primaryMethod().name())
+                .orElse(null);
+    }
+
+    /**
+     * 유저의 오늘 판정 행과 그 방식 행 — 목록이라 두 번의 조회로 한꺼번에 읽는다.
+     * 방식 행은 판정 하나에 방식마다 한 줄이라, 주 방식은 항목마다 고른다.
+     */
+    private TodayRows todayRows(UUID userId, LocalDate today) {
+        List<VerificationDaily> dailies = dailyRepo.findByUserIdAndTargetDate(userId, today);
+        if (dailies.isEmpty()) return TodayRows.EMPTY;
+        Map<UUID, VerificationDaily> byMember = dailies.stream()
+                .collect(Collectors.toMap(VerificationDaily::getChallengeMemberId, Function.identity(), (a, b) -> a));
+        Map<UUID, List<VerificationMethodResult>> results = methodResultRepo
+                .findByVerificationDailyIdIn(dailies.stream().map(VerificationDaily::getId).toList())
+                .stream().collect(Collectors.groupingBy(VerificationMethodResult::getVerificationDailyId));
+        return new TodayRows(byMember, results);
+    }
+
+    private record TodayRows(Map<UUID, VerificationDaily> dailyByMember,
+                             Map<UUID, List<VerificationMethodResult>> resultsByDaily) {
+        static final TodayRows EMPTY = new TodayRows(Map.of(), Map.of());
+
+        VerificationDaily daily(UUID memberId) { return dailyByMember.get(memberId); }
+
+        VerificationMethodResult result(VerificationDaily daily, VerificationConfig config) {
+            if (daily == null || config.primaryMethod() == null) return null;
+            String method = config.primaryMethod().name();
+            return resultsByDaily.getOrDefault(daily.getId(), List.of()).stream()
+                    .filter(r -> method.equals(r.getMethod())).findFirst().orElse(null);
+        }
     }
 
     /** 실패 설명 — 확정된 실패는 판정 당시 스냅샷, 실패 예정은 지금 신호로 계산한다({@link FailureExplainer}). */
@@ -200,8 +258,11 @@ public class VerificationReadService {
     }
 
     private ChallengeProgress toProgress(ChallengeMember m, Challenge ch, VerificationConfig config,
-                                         LocalDate today, boolean masked, boolean viewerIsOwner) {
+                                         LocalDate today, boolean masked, boolean viewerIsOwner,
+                                         TodayRows todayRows) {
         boolean freq = config.isFrequency();
+        boolean todayTarget = isTodayTarget(config, ch, m, today);
+        VerificationDaily daily = todayRows.daily(m.getId());
         int remaining = freq
                 ? Math.max(m.getTargetDays() - m.getSuccessDays(), 0)
                 : Math.max(m.getTargetDays() - m.getSuccessDays() - m.getFailDays(), 0);
@@ -211,8 +272,9 @@ public class VerificationReadService {
                 ch.getCategory(), ch.getParticipationType().name(),
                 ch.getStatus().name(), m.getScheduleType().name(), m.getProgressRate(),
                 m.getSuccessDays(), m.getTargetDays(), remaining,
-                isTodayTarget(config, ch, m, today),
+                todayTarget,
                 m.getTodayStatus() != null ? m.getTodayStatus().name() : null,
+                dailyProgress(config, m, todayTarget, daily, todayRows.result(daily, config)),
                 m.getSetupStatus() != null ? m.getSetupStatus().name() : null,
                 freq ? toPeriod(ch, m) : null,
                 (m.getLastSyncedAt() != null) ? m.getLastSyncedAt().toString() : null);

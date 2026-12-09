@@ -563,7 +563,9 @@ public class VerificationFinalizeService {
                 member.getUserId(), member.getChallengeId()));
 
         // 재평가 결과를 방식 행에 남긴다 — 실패 상세와 배제 로그가 이 근거를 읽는다.
-        Map<String, Object> evidence = carryPendingReason(outcome.evidence(), stored);
+        Map<String, Object> evidence = MethodSignalTypes.withMeasuredAt(
+                carryPendingReason(outcome.evidence(), stored),
+                MethodSignalTypes.latestMeasuredAt(method, ofDay, now));
         mr.evaluate(outcome.status(), evidence, now);
         methodResultRepo.save(mr);
         return new EvaluationOutcome(outcome.status(), outcome.failureReason(), evidence,

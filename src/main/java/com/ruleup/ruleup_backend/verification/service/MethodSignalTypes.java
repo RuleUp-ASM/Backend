@@ -1,7 +1,12 @@
 package com.ruleup.ruleup_backend.verification.service;
 
 import com.ruleup.ruleup_backend.verification.domain.VerificationMethod;
+import com.ruleup.ruleup_backend.verification.evaluator.TimeWindows;
 import com.ruleup.ruleup_backend.verification.signal.SyncSignal;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 
 import java.util.List;
 import java.util.Set;
@@ -41,5 +46,47 @@ public final class MethodSignalTypes {
             if (s != null && s.type() != null && types.contains(s.type().toUpperCase())) return true;
         }
         return false;
+    }
+
+    /** 판정 근거(evidence)에 남기는 측정 시각 키 — 하루 진행률의 {@code measuredAt} 이 읽는다. */
+    public static final String MEASURED_AT_KEY = "measuredAt";
+
+    /**
+     * 그 방식이 읽는 신호 중 <b>가장 늦은 측정 시각</b>. 없으면 null.
+     *
+     * <p>측정 시각은 신호의 observedAt(ISO·epoch millis 모두) → 없으면 서버 수신 시각 → 그것도 없으면
+     * 지금이다. 지금보다 뒤인 시각(기기 시계가 앞선 경우)은 측정으로 치지 않는다.
+     */
+    public static Instant latestMeasuredAt(VerificationMethod method, List<SyncSignal> signals, Instant now) {
+        if (signals == null || signals.isEmpty()) return null;
+        Set<String> types = of(method);
+        Instant latest = null;
+        for (SyncSignal s : signals) {
+            if (s == null || s.type() == null || !types.contains(s.type().toUpperCase())) continue;
+            Instant at = measuredAt(s, now);
+            if (at.isAfter(now)) continue;
+            if (latest == null || at.isAfter(latest)) latest = at;
+        }
+        return latest;
+    }
+
+    /**
+     * 판정 근거에 측정 시각을 덧붙인 사본. 시각이 없으면 원래 값을 그대로 돌려준다.
+     *
+     * <p>근거가 한 번 확정되면 다시 쓰이지 않으므로, 이 값도 판정 당시의 것으로 남는다.
+     */
+    public static Map<String, Object> withMeasuredAt(Map<String, Object> evidence, Instant measuredAt) {
+        if (measuredAt == null || evidence == null) return evidence;
+        Map<String, Object> out = new HashMap<>(evidence);
+        out.put(MEASURED_AT_KEY, measuredAt.toString());
+        return out;
+    }
+
+    private static Instant measuredAt(SyncSignal signal, Instant now) {
+        Instant observed = TimeWindows.parseInstant(signal.observedAt());
+        if (observed != null) return observed;
+        // 수신 시각은 저장 때 찍혀 이 요청의 now 보다 몇 ms 늦을 수 있다 — 둘 중 이른 값(SyncSignal#receivedAt).
+        Instant received = signal.receivedAt();
+        return (received == null || received.isAfter(now)) ? now : received;
     }
 }
