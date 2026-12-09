@@ -48,6 +48,7 @@ class RoutineReminderBatchIT extends ChallengeApiSupport {
     @Autowired RoutineReminderBatch batch;
     @Autowired NotificationRepository notificationRepository;
     @Autowired NotificationMuteRepository muteRepository;
+    @Autowired NotificationTestQueue.Recording queue;
 
     private MockMvc mvc;
 
@@ -104,6 +105,22 @@ class RoutineReminderBatchIT extends ChallengeApiSupport {
             assertThat(n.getChallengeId()).isEqualTo(challengeId);
             assertThat(n.getDedupKey()).contains(ReminderSlot.MORNING.name());
         });
+    }
+
+    @Test
+    @DisplayName("큐 메시지에 푸시 만료 시각(슬롯 + 60분)이 실린다 — 21시를 넘긴 19시 리마인더가 다음 날 울리지 않게")
+    void carriesPushExpiry() throws Exception {
+        Member me = member(uniq("rmx"));
+        UUID challengeId = joinedRoom(me.id());
+
+        batch.send(slotTime(ReminderSlot.EVENING));
+
+        UUID id = reminders(me.id()).getFirst().getId();
+        assertThat(queue.sent).filteredOn(m -> m.id().equals(id)).singleElement()
+                .satisfies(m -> {
+                    assertThat(m.challengeId()).isEqualTo(challengeId);
+                    assertThat(m.expiresAt()).isEqualTo(slotTime(ReminderSlot.EVENING).plusSeconds(3600));
+                });
     }
 
     @Test
