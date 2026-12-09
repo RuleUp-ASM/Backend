@@ -168,6 +168,10 @@ public class VerificationChallengeController {
                     `unacknowledgedResult`가 있으면 클라는 성공/실패 모달을 띄우고 `ack`를 호출한다.
 
                     `status`: `IN_PROGRESS` / `FAIL_EXPECTED` / `DONE` / `FAILED` / `NOT_TARGET`.
+
+                    `dailyProgress`: 오늘 하루 진행률 `{metric, unit, goalType, current, target, rate, measuredAt}` —
+                    「사용 38분 / 목표 60분」과 진행 막대. 홈 진행률 일괄 조회와 같은 값이다.
+                    기상·수면·직접 체크·장소 피하기·금지형, 비대상, 셋업 전이면 null. 완료 표시는 `status=DONE` 으로 한다.
                     """)
     @ApiErrorCodes({ErrorCode.LOGIN_REQUIRED, ErrorCode.NOT_CHALLENGE_MEMBER, ErrorCode.CHALLENGE_NOT_FOUND})
     @GetMapping("/{challengeId}/verifications/today")
