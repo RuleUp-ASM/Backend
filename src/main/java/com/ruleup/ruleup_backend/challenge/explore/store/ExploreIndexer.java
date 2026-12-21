@@ -326,6 +326,10 @@ public class ExploreIndexer {
         // 빠지면 안 된다. DB 시각을 문자열로 왕복시켜 JVM/드라이버의 시간대 변환을 피한다.
         String changedSince = jdbc.queryForObject(
                 "SELECT CAST((NOW(6) - INTERVAL ? SECOND) AS CHAR)", String.class, SETTLE.toSeconds());
+        // 버전 지연만 따로 봐주는 기준. 원천 리비전과 같은 방식(접속 시간대 Timestamp)으로 읽어야 견줄 수 있다.
+        Timestamp pendingTs = deep ? jdbc.queryForObject(
+                "SELECT NOW(6) - INTERVAL ? SECOND", Timestamp.class, pendingWindow().toSeconds()) : null;
+        long pendingFrom = (pendingTs == null) ? Long.MAX_VALUE : micros(pendingTs);
         List<Candidate> rows = deep
                 ? jdbc.query(SELECT_ROW + "WHERE " + VISIBLE_CONDITION, (rs, i) -> mapRow(rs))
                         .stream().map(Candidate::of).toList()
@@ -412,6 +416,11 @@ public class ExploreIndexer {
                     continue;
                 }
                 if (row.full().version() - projected > STALE_PROJECTION_TOLERANCE_MICROS) {
+                    // 직전 5분 보정이 돈 뒤에 원천이 움직인 방은 <b>아직 투영 차례가 안 온 것</b>이다 —
+                    // 이 대조 바로 뒤의 보정이 그 방을 다시 투영한다. 버전 차이가 큰 건 그 앞 변경이
+                    // 몇 시간 전이었다는 뜻일 뿐이다(sync 가 고친 멤버 행 하나로도 리비전이 움직인다).
+                    // 운영에서 14일간 82건 모두 이 경우였다 — 경고·재대조·증분 보정을 헛돌렸다.
+                    if (row.full().version() >= pendingFrom) continue;
                     mismatched.add(hex);
                     why.putIfAbsent(hex, "lag=" + (row.full().version() - projected) / 1_000_000L + "s");
                     continue;
@@ -871,6 +880,23 @@ public class ExploreIndexer {
      * 잃는 것이 없다 — 늦어도 다음 회차에 제자리를 찾는다. 이 폭 밖의 어긋남만 진짜 유실이다.
      */
     private static final java.time.Duration SETTLE = java.time.Duration.ofMinutes(2);
+
+    /** 버전 지연을 봐주는 폭의 상한 — 보정이 오래 멈춰 있으면 그만큼 느슨해지지 않게 한다. */
+    private static final java.time.Duration MAX_PENDING = java.time.Duration.ofMinutes(15);
+
+    /**
+     * 「아직 투영 차례가 안 온」 구간 — 직전 5분 보정이 시작된 뒤부터(+{@link #SETTLE}).
+     * 보정 기록이 없으면 {@link #SETTLE} 만, 있어도 {@link #MAX_PENDING} 을 넘지 않는다.
+     * 간격만 넘기고 기준 시각은 DB 시계로 만든다({@link #CUTOFF} 와 같은 이유).
+     */
+    private java.time.Duration pendingWindow() {
+        java.time.Duration sinceSweep = store.lastSweepAt()
+                .map(at -> java.time.Duration.between(at, java.time.Instant.now()))
+                .filter(d -> !d.isNegative())
+                .orElse(java.time.Duration.ZERO);
+        java.time.Duration window = sinceSweep.plus(SETTLE);
+        return window.compareTo(MAX_PENDING) > 0 ? MAX_PENDING : window;
+    }
 
     /** 전체 후보의 id 목록 — 유령 제거가 「지금 살아 있는 것」의 기준으로 쓴다. */
     public List<UUID> visibleCandidateIds() {

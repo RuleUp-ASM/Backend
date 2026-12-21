@@ -7,6 +7,7 @@ import com.ruleup.ruleup_backend.inquiry.domain.InquiryCategory;
 import com.ruleup.ruleup_backend.inquiry.dto.InquiryDtos;
 import com.ruleup.ruleup_backend.observability.ops.InquirySlackAlert;
 import lombok.RequiredArgsConstructor;
+import com.ruleup.ruleup_backend.common.image.PrivateImages;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +58,7 @@ public class InquiryService {
 
     private final InquiryRepository repository;
     private final InquirySlackAlert slackAlert;
+    private final PrivateImages privateImages;
 
     @Transactional
     public InquiryDtos.CreateResponse create(UUID userId, InquiryDtos.CreateRequest request) {
@@ -77,6 +79,8 @@ public class InquiryService {
         Inquiry inquiry = repository.save(Inquiry.of(userId, category, body, images,
                 request.appVersion(), request.osVersion(), request.deviceModel(),
                 request.errorLogId(), now));
+        // 문의 사진은 이의 사진과 같은 비공개 업로드다 — 붙었으니 미제출 정리 대상이 아니다(#379).
+        privateImages.markAttached(userId, images);
 
         // 운영 Slack 알림 — 커밋된 뒤에만. 롤백된 문의가 채널에 뜨면 콘솔에서 찾을 수 없는 알림이 된다.
         String inquiryId = inquiry.getId().toString();
@@ -119,7 +123,8 @@ public class InquiryService {
                 inquiry.getCategory(),
                 inquiry.getStatus().name(),
                 inquiry.getBody(),
-                inquiry.imageUrlsOrEmpty(),
+                // 비공개 사진은 공개 /files/ 로 열리지 않으므로 본인에게만 단기 주소로 준다(#380).
+                privateImages.viewUrls(userId, inquiry.imageUrlsOrEmpty()),
                 inquiry.getCreatedAt().toString(),
                 inquiry.getAnswerText(),
                 inquiry.getAnsweredAt() == null ? null : inquiry.getAnsweredAt().toString());

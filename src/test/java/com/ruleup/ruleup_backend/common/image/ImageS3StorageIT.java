@@ -215,4 +215,70 @@ class ImageS3StorageIT extends AuthApiSupport {
         assertThat(imageStorage.filenameOf("http://h/files/a/b.png"))
                 .as("경로 구분자가 남아 있으면 우리가 만든 파일명이 아니다").isEmpty();
     }
+
+    // ===== 비공개 사진 — 이의 증빙·문의 사진(#380) =====
+
+    private String token(String tag) throws Exception {
+        return read(signup(uniq(tag), "비공개" + System.nanoTime() % 100000), "$.data.accessToken");
+    }
+
+    private String uploadPrivate(String token) throws Exception {
+        MvcResult res = mvc.perform(multipart("/api/v1/appeals/images")
+                .file(new MockMultipartFile("image", "p.png", MediaType.IMAGE_PNG_VALUE, PNG_1X1))
+                .header("Authorization", "Bearer " + token)).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        return read(res, "$.data.imageUrl");
+    }
+
+    private String submitInquiry(String token, String imageUrl) throws Exception {
+        String body = OM.writeValueAsString(java.util.Map.of(
+                "category", "VERIFICATION",
+                "body", "판정이 실패로 나왔는데 사진을 같이 보냅니다. 확인 부탁드려요.",
+                "imageUrls", java.util.List.of(imageUrl)));
+        MvcResult res = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/inquiries").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(201);
+        return read(res, "$.data.inquiryId");
+    }
+
+    private String detailImage(String token, String inquiryId) throws Exception {
+        MvcResult res = mvc.perform(get("/api/v1/inquiries/" + inquiryId)
+                .header("Authorization", "Bearer " + token)).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        return read(res, "$.data.imageUrls[0]");
+    }
+
+    @Test
+    @DisplayName("증빙·문의 사진은 주소를 알아도 /files/ 로 열리지 않는다 — 프로필 사진은 그대로 열린다")
+    void privateUploadIsNotServedPublicly() throws Exception {
+        String url = uploadPrivate(token("priv-serve"));
+        String filename = filenameOf(url);
+        assertThat(filename).startsWith("p-");
+        assertThat(objectBytes(filename)).as("바이트는 저장돼 있다").isEqualTo(PNG_1X1);
+
+        assertThat(mvc.perform(get("/files/" + filename)).andReturn().getResponse().getStatus()).isEqualTo(404);
+        assertThat(mvc.perform(get("/files/" + filenameOf(uploadProfileImage()))).andReturn().getResponse().getStatus())
+                .isEqualTo(302);
+    }
+
+    @Test
+    @DisplayName("문의 상세는 본인 사진을 단기 주소로 준다 — 남의 사진 주소를 넣어도 열리는 주소를 얻지 못한다")
+    void inquiryDetailPresignsOnlyOwnPrivatePhotos() throws Exception {
+        String me = token("priv-me");
+        String other = token("priv-other");
+        String mine = uploadPrivate(me);
+
+        String shown = detailImage(me, submitInquiry(me, mine));
+        assertThat(shown).contains("X-Amz-Signature").contains(PREFIX + "/" + filenameOf(mine));
+        HttpURLConnection conn = (HttpURLConnection) URI.create(shown).toURL().openConnection();
+        try (InputStream in = conn.getInputStream()) {
+            assertThat(in.readAllBytes()).isEqualTo(PNG_1X1);
+        } finally {
+            conn.disconnect();
+        }
+
+        // 남의 문의에 내 사진 주소를 넣으면 원래 주소(= 404)만 돌아간다.
+        assertThat(detailImage(other, submitInquiry(other, mine))).isEqualTo(mine);
+    }
 }

@@ -37,6 +37,7 @@ import java.time.Duration;
 public class ImageFileController {
 
     private final ImageObjectStore store;
+    private final PrivateImages privateImages;
 
     /**
      * presigned URL 수명. 짧게 두는 이유는 유출 시 노출 창을 줄이기 위해서고, 너무 짧으면
@@ -47,6 +48,8 @@ public class ImageFileController {
 
     @GetMapping("/files/{filename}")
     public ResponseEntity<Void> serve(@PathVariable String filename) {
+        // 이의 증빙·문의 사진은 주소만으로 열리지 않는다(#380). 있는지 없는지도 드러내지 않게 404 로 같게 답한다.
+        if (privateImages.isPrivate(filename)) return ResponseEntity.notFound().build();
         Duration ttl = Duration.ofSeconds(presignTtlSeconds);
         return store.directUrl(filename, ttl)
                 .map(url -> ResponseEntity.status(HttpStatus.FOUND)
