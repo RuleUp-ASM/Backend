@@ -282,6 +282,21 @@ class VerificationAppealIT extends VerificationApiSupport {
         }
 
         @Test
+        @DisplayName("사진 업로드는 사용자별 분당 한도가 있다 — 이의 없이 사진만 쌓을 수 없다(#379)")
+        void photoUploadIsRateLimited() throws Exception {
+            FailedVerification f = failedVerification("appeal-photo-limit");
+            int last = 0;
+            for (int i = 0; i < 11; i++) {
+                last = mvc.perform(multipart("/api/v1/appeals/images")
+                                .file(new MockMultipartFile("image", "proof.png", "image/png", pngBytes()))
+                                .header("Authorization", "Bearer " + f.owner().token()))
+                        .andReturn().getResponse().getStatus();
+                if (i < 10) assertThat(last).isEqualTo(200);
+            }
+            assertThat(last).isEqualTo(429);
+        }
+
+        @Test
         @DisplayName("횟수 한도가 없다 — 서로 다른 날짜의 실패를 계속 인용받을 수 있다")
         void noQuota() throws Exception {
             FailedVerification f = failedVerification("appeal-quota");
