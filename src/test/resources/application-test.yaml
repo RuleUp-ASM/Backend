@@ -99,9 +99,9 @@ spring:
   task:
     scheduling:
       # 스케줄러 자체를 끄지만(app.scheduling.enabled=false), 남는 스레드풀이 있더라도
-      # 컨텍스트가 닫힐 때 짧게 기다렸다 내린다.
+      # 컨텍스트가 닫힐 때 짧게 기다렸다 내린다. 운영과 같은 조기 종료 방식으로 둔다(#345).
       shutdown:
-        await-termination: true
+        await-termination: false
         await-termination-period: 2s
   # 테스트는 인메모리(ConcurrentMap) 캐시를 쓴다.
   # (CacheConfig의 CaffeineCacheManager 빈은 @Profile("!test")로 빠진다.)
