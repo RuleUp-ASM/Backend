@@ -48,6 +48,7 @@ class TierScoringIT extends ChallengeApiSupport {
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired ScoreService scoreService;
     @Autowired com.ruleup.ruleup_backend.challenge.lifecycle.ChallengeArchiveService archive;
+    @Autowired com.ruleup.ruleup_backend.challenge.lifecycle.ChallengeScoreClosure closure;
 
     private MockMvc mvc;
 
@@ -168,6 +169,25 @@ class TierScoringIT extends ChallengeApiSupport {
         scoreService.reconcileCycle(me.id(), ch, 1);
 
         assertThatThrownBy(() -> scoreService.closeCycle(me.id(), ch, 1)).hasMessage("SCORE_DATES_NOT_FINAL");
+    }
+
+    /**
+     * 인증 행이 하나도 없던 사이클은 점수 상태가 생기지 않는다. 마감 배치는 상태 행만 훑으므로 그
+     * 사이클을 찾지 못했고, 다음 사이클 마감이 SCORE_PREVIOUS_CYCLE_MISSING 으로 영영 막혔다
+     * (2026-12 prod). 앞선 빈 사이클을 먼저 「판정 없음」으로 닫고 다음 사이클을 닫는다.
+     */
+    @Test
+    void closingFillsAnEarlierCycleThatNeverGotAState() throws Exception {
+        Member me = member(uniq("skipped-cycle"));
+        UUID ch = challengeWith(me.id(), 7, 28);   // 사이클 1·2 모두 채우기 배치가 닿지 않는다
+        for (int d = 0; d < 7; d++) judge(ch, me.id(), 2, d, "SUCCESS");   // 사이클 1 은 행이 하나도 없다
+        scoreService.reconcileCycle(me.id(), ch, 2);
+        assertThatThrownBy(() -> scoreService.closeCycle(me.id(), ch, 2)).hasMessage("SCORE_PREVIOUS_CYCLE_MISSING");
+
+        closure.closeFinishedCycles();
+
+        assertThat(cycleState(me.id(), ch, 1)).containsEntry("cycle_result", "INVALID");
+        assertThat(cycleState(me.id(), ch, 2)).containsEntry("cycle_result", "SUCCESS");
     }
 
     // ===== 픽스처 =====

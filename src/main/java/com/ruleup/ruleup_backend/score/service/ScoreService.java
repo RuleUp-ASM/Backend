@@ -34,8 +34,12 @@ public class ScoreService {
     }
     public void reconcileCycle(UUID user,UUID challenge,int no) { reconcile(user,challenge,no,false,null); }
     public void recompute(UUID user,UUID challenge,int no,UUID original) { reconcile(user,challenge,no,true,original); }
+    /** The cycle as scored: the stored snapshot once any input used it, otherwise built from the current source. */
+    public Optional<ScoreInput.CycleSpec> cycleSpec(UUID user,UUID challenge,int no) {
+        return processor.cycleSnapshot(user,challenge,no).or(()->cycleInputs.cycle(user,challenge,no));
+    }
     private void reconcile(UUID user,UUID challenge,int no,boolean correction,UUID original) {
-        var spec=processor.cycleSnapshot(user,challenge,no).or(()->cycleInputs.cycle(user,challenge,no));
+        var spec=cycleSpec(user,challenge,no);
         if(spec.isEmpty())return;
         List<ScoreInput> inputs=dailyInputs(user,challenge,spec.get());
         if(inputs.isEmpty())return;
@@ -56,7 +60,7 @@ public class ScoreService {
         return inputs;
     }
     public void closeCycle(UUID user,UUID challenge,int no) {
-        var spec=processor.cycleSnapshot(user,challenge,no).or(()->cycleInputs.cycle(user,challenge,no));
+        var spec=cycleSpec(user,challenge,no);
         if(spec.isEmpty())return;
         var c=spec.get();List<ScoreInput> inputs=dailyInputs(user,challenge,c);
         inputs.addAll(absentDates(user,challenge,c));
