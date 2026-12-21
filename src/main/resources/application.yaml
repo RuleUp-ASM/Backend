@@ -20,11 +20,12 @@ spring:
       # 00:40 일별 집계가 태스크 3대에서 00:40·00:41·00:43 에 각각). 같은 작업의 중복은 여전히 ShedLock 이 막는다.
       pool:
         size: ${SCHEDULER_POOL_SIZE:4}
-      # 확정 배치·정산·파기처럼 @Scheduled 로 도는 작업이 많다. 종료 시 스케줄러를 곧바로
-      # 끊으면 그 작업이 중간에 죽는데, 대부분 청크 트랜잭션이라 롤백은 깨끗해도 그만큼
-      # 다음 주기까지 처리가 밀린다. 짧게 기다려 진행 중인 한 사이클만 마치게 한다.
+      # 종료가 시작되면 새 작업을 띄우지 않고(조기 종료), 이미 돌고 있는 작업은 스케줄러의 수명 주기
+      # 정지 단계가 끝날 때까지 기다린 뒤 Redis·JPA 를 닫는다. await-termination=true 는 이 조기 종료를
+      # 꺼서, Redis 가 닫힌 뒤에도 cron 작업이 떠 실패했다(#345) — SchedulerShutdownConfig 참고.
+      # 아래 기간은 파기 단계에서 남은 작업을 한 번 더 기다리는 상한이다.
       shutdown:
-        await-termination: true
+        await-termination: false
         await-termination-period: 20s
 
   datasource:
