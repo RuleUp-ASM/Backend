@@ -1,9 +1,12 @@
 package com.ruleup.ruleup_backend.verification.service;
 
 import com.ruleup.ruleup_backend.common.image.ImageStorageService;
+import com.ruleup.ruleup_backend.common.image.PrivateImages;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.util.UUID;
 
 /**
  * 이의 증빙 사진 업로드 (POST /api/v1/appeals/images).
@@ -16,9 +19,14 @@ import org.springframework.web.multipart.MultipartFile;
 public class AppealImageService {
 
     private final ImageStorageService imageStorageService;
+    private final PrivateImages privateImages;
 
-    public String upload(MultipartFile file) {
+    /**
+     * 비공개로 저장한다 — 공개 {@code /files/} 로 열리지 않고, 이의·문의에 24시간 안에 붙지 않으면 정리된다
+     * (#379·#380). 고객 문의 사진도 이 경로로 올라온다.
+     */
+    public String upload(UUID userId, MultipartFile file) {
         ImageStorageService.ValidatedImage img = imageStorageService.validate(file);
-        return imageStorageService.urlOf(imageStorageService.storeValidated(img));
+        return privateImages.store(userId, img);
     }
 }

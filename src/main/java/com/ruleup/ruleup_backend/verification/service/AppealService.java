@@ -23,6 +23,7 @@ import com.ruleup.ruleup_backend.verification.dto.AppealSubmitRequest;
 import com.ruleup.ruleup_backend.verification.repository.AppealRepository;
 import com.ruleup.ruleup_backend.verification.repository.VerificationDailyRepository;
 import lombok.RequiredArgsConstructor;
+import com.ruleup.ruleup_backend.common.image.PrivateImages;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -74,6 +76,7 @@ public class AppealService {
     private final StreakService streakService;
     private final NotificationPublisher notificationPublisher;
     private final ApplicationEventPublisher eventPublisher;
+    private final PrivateImages privateImages;
 
     @Transactional
     public AppealResponse submit(UUID userId, UUID verificationId, AppealSubmitRequest request) {
@@ -103,6 +106,8 @@ public class AppealService {
         // 인용하면 판정 행의 사유가 지워진다 — 정정 전에 유저가 본 설명을 이의에 옮겨 둔다.
         Appeal appeal = saveAppeal(daily, userId, reason.trim(),
                 (request != null) ? request.imageUrl() : null, failureOf(daily, config), now);
+        // 증빙 사진이 이의에 붙었다 — 이제 미제출 정리 대상이 아니다(#379).
+        if (appeal.getImageUrl() != null) privateImages.markAttached(userId, List.of(appeal.getImageUrl()));
 
         // 인용 — 정상 성공과 동일하게 정정한다.
         daily.correctByAppeal(now);

@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.UUID;
+
 /** 이의 증빙 사진 업로드. base = /api/v1/appeals. */
 @Tag(name = "이의제기", description = "인증 이의 증빙 사진 업로드")
 @SecurityRequirement(name = "bearerAuth")
@@ -46,6 +48,6 @@ public class AppealImageController {
         // 프로필·챌린지 사진과 같은 사용자별 한도(분당 10회). 여기만 빠져 있어 이의 없이도 10MB 사진을
         // 끝없이 쌓을 수 있었다(#379). 고객 문의 사진도 이 경로로 올라오지만 한 건에 3장까지라 걸리지 않는다.
         uploadRateLimiter.check(userId);
-        return ApiResponse.ok(new AppealImageResponse(appealImageService.upload(image)));
+        return ApiResponse.ok(new AppealImageResponse(appealImageService.upload(UUID.fromString(userId), image)));
     }
 }
