@@ -515,6 +515,31 @@ class ExploreProjectionAtomicityIT extends ChallengeApiSupport {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {4, 20})
+    @DisplayName("직전 보정 뒤에 원천이 움직여 버전만 뒤처진 방은 손상이 아니다 — 그보다 앞선 지연은 잡는다")
+    void versionLagAfterTheLastSweepIsPendingNotLoss(int minutesAgo) throws Exception {
+        UUID room = publicRoom();
+        settle(room);
+        indexer.reindexAll();      // 투영 버전 = 1시간 전
+        String sweptBefore = redis.opsForValue().get(ExploreKeys.SWEPT_AT);
+        try {
+            store.markSweptAt(java.time.Instant.now().minus(java.time.Duration.ofMinutes(6)));
+            // sync 가 멤버 행을 고친 것처럼 원천 리비전만 움직인다 — 투영은 다음 보정 차례다.
+            jdbc().update("UPDATE challenges SET updated_at = NOW(6) - INTERVAL ? MINUTE WHERE id = ?",
+                    minutesAgo, bytes(room));
+
+            assertThat(indexer.projectionMatchesSource(true))
+                    .as(minutesAgo < 6 ? "직전 보정(6분 전) 뒤의 변경은 다음 보정이 투영한다"
+                            : "직전 보정 전에 움직였는데 투영이 안 됐다면 유실이다")
+                    .isEqualTo(minutesAgo < 6);
+        } finally {
+            if (sweptBefore == null) redis.delete(ExploreKeys.SWEPT_AT);
+            else redis.opsForValue().set(ExploreKeys.SWEPT_AT, sweptBefore);
+            indexer.reindexAll();
+        }
+    }
+
     @Test
     @DisplayName("[P1] 가라앉은 방의 실제 구조 유실은 여전히 잡아낸다")
     void realLossOnASettledRoomIsStillDetected() throws Exception {
